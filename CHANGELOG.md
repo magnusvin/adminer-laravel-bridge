@@ -1,8 +1,45 @@
 # Release Notes
 
-## [Unreleased](https://github.com/magnusvin/adminer-laravel-bridge/commits/main/compare/6.3.1.0...HEAD)
+## [Unreleased](https://github.com/magnusvin/adminer-laravel-bridge/commits/main/compare/6.3.3.0...HEAD)
 
 No unreleased changes yet. See [Versioning](README.md#versioning) for how release version numbers are chosen.
+
+## [6.3.3.0](https://github.com/magnusvin/adminer-laravel-bridge/commits/main/compare/6.3.1.0...6.3.3.0) - 2026-12-18
+
+Ships **Adminer 6.3.3** ([upstream changelog](https://github.com/vrana/adminer/blob/v6.3.3/CHANGELOG.md)).
+
+### Security
+
+Adminer 6.3.3 fixes [GHSA-g5w4-6gc3-67v9](https://github.com/vrana/adminer/security/advisories/GHSA-g5w4-6gc3-67v9): a cross-site GET could run database functions through `order[]` on the select page, bypassing the `sql_sig` / `Sec-Fetch-Site` protection. It affects Adminer `>=6.3.1,<=6.3.2`, which includes the previous bridge release `6.3.1.0`. Composer blocks installing affected versions by default; upgrade to `6.3.3.0`.
+
+There is no bridge release for Adminer 6.3.2: it is affected by the same advisory, so a `6.3.2.0` would have pinned a vulnerable Adminer.
+
+### Adminer 6.3.3
+
+- Select: Sort only by functions offered by Adminer (GHSA-g5w4-6gc3-67v9)
+- Accessibility: Add labels and landmarks for screen readers (bug #1396)
+- Select: Load the whole shortened text by clicking the ellipsis
+- Select: Load long texts in columns with :[]"= in the name
+- Alter routine: Edit default values of parameters in MariaDB 11.8+, PostgreSQL and MS SQL
+- Call: Prefill default values of parameters
+- Import: Print the name of the imported file
+- Insert: Highlight the expression of generated columns
+- PostgreSQL: Allow NULL in routine calls
+- PostgreSQL: Sort NULLs last also in descending order by a function
+- MS SQL: Paginate by OFFSET and FETCH instead of reading all previous rows, require SQL Server 2012
+- MS SQL: Export computed columns without type and skip rowversion in exported data (bug #1401)
+- MS SQL: Display rowversion in hexadecimal
+### Plugins
+- Append backwardKeys() of all plugins, fixes row-numbers with backward-keys (bug #1402)
+### Internal
+- Require PHP 8.0 to run from source
+- Hide passwords in stack traces on PHP 8.2+
+
+### Changed in the bridge
+
+- Build the `Set-Cookie` header list with a loop instead of `array_values(array_map(...))`. PHPStan 2.4 flags the redundant `array_values()`, which failed the `prefer-stable` lanes. Behaviour is unchanged.
+
+**Full Changelog**: https://github.com/magnusvin/adminer-laravel-bridge/compare/6.3.1.0...6.3.3.0
 
 ## [6.3.1.0](https://github.com/magnusvin/adminer-laravel-bridge/commits/main/compare/6.3.0.0...6.3.1.0) - 2026-11-21
 
