@@ -10,7 +10,6 @@ use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Http\Request;
 use Illuminate\Session\SessionManager;
-use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\Response;
 
 class AdminerBridge
@@ -110,9 +109,12 @@ class AdminerBridge
             ? $this->encryptCookies->handle(Request::create('/'), $next)
             : $next();
 
-        return array_values(array_map(
-            static fn (Cookie $cookie): string => 'Set-Cookie: '.$cookie,
-            $response->headers->getCookies(),
-        ));
+        $headers = [];
+
+        foreach ($response->headers->getCookies() as $cookie) {
+            $headers[] = 'Set-Cookie: '.$cookie;
+        }
+
+        return $headers;
     }
 }
