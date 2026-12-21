@@ -30,7 +30,7 @@ final class ProcessResponse extends StreamedResponse
      * @param  array<string, list<string>>  $headers
      * @param  list<string>  $cookies  raw Set-Cookie values
      */
-    public function __construct($body, int $status, array $headers, private readonly array $cookies)
+    public function __construct(mixed $body, int $status, array $headers, private readonly array $cookies)
     {
         parent::__construct(static function () use ($body): void {
             rewind($body);
