@@ -1,8 +1,20 @@
 # Release Notes
 
-## [Unreleased](https://github.com/magnusvin/adminer-laravel-bridge/commits/main/compare/6.3.3.0...HEAD)
+## [Unreleased](https://github.com/magnusvin/adminer-laravel-bridge/commits/main/compare/6.3.3.1...HEAD)
 
 No unreleased changes yet. See [Versioning](README.md#versioning) for how release version numbers are chosen.
+
+## [6.3.3.1](https://github.com/magnusvin/adminer-laravel-bridge/commits/main/compare/6.3.3.0...6.3.3.1) - 2026-12-21
+
+Ships **Adminer 6.3.3** ([upstream changelog](https://github.com/vrana/adminer/blob/v6.3.3/CHANGELOG.md)). No Adminer change: this is a bridge-only release.
+
+### Changed in the bridge
+
+- Run Adminer in a fresh PHP process under Laravel Octane. Adminer declares global functions and classes and calls `exit()`, so the second Adminer request in a long-lived Octane worker died with `Cannot redeclare function Adminer\connection()`. With the new `isolation.mode` (`'auto'` by default) the bridge detects Octane and runs each Adminer request in PHP's built-in web server on a loopback port, then returns its status, headers, cookies, and body as a normal Laravel response. Your route middleware and `guard` still run in the worker. Outside Octane nothing changes. See [Running under Laravel Octane](https://github.com/magnusvin/adminer-laravel-bridge#running-under-laravel-octane).
+- New `isolation` config block: `mode` (`auto`, `inline`, `process`), `php`, `bootstrap`, `timeout` (default 300 seconds, answered with 504), and `max_response_bytes`.
+- The child process starts with the running PHP's `memory_limit`, `post_max_size`, `upload_max_filesize`, and `max_input_vars`.
+
+Process mode is verified under Laravel Octane with FrankenPHP only. Octane's Swoole and RoadRunner clients do not deliver Adminer's cookies from this response, so login does not stick there; use `isolation.mode` `'inline'` with a server that gives each request a fresh process. Process mode is not supported on Windows.
 
 ## [6.3.3.0](https://github.com/magnusvin/adminer-laravel-bridge/commits/main/compare/6.3.1.0...6.3.3.0) - 2026-12-18
 
@@ -19,7 +31,7 @@ There is no bridge release for Adminer 6.3.2: it is affected by the same advisor
 - Select: Sort only by functions offered by Adminer (GHSA-g5w4-6gc3-67v9)
 - Accessibility: Add labels and landmarks for screen readers (bug #1396)
 - Select: Load the whole shortened text by clicking the ellipsis
-- Select: Load long texts in columns with :[]"= in the name
+- Select: Load long texts in columns with :\[\]"= in the name
 - Alter routine: Edit default values of parameters in MariaDB 11.8+, PostgreSQL and MS SQL
 - Call: Prefill default values of parameters
 - Import: Print the name of the imported file
@@ -29,9 +41,13 @@ There is no bridge release for Adminer 6.3.2: it is affected by the same advisor
 - MS SQL: Paginate by OFFSET and FETCH instead of reading all previous rows, require SQL Server 2012
 - MS SQL: Export computed columns without type and skip rowversion in exported data (bug #1401)
 - MS SQL: Display rowversion in hexadecimal
+
 ### Plugins
+
 - Append backwardKeys() of all plugins, fixes row-numbers with backward-keys (bug #1402)
+
 ### Internal
+
 - Require PHP 8.0 to run from source
 - Hide passwords in stack traces on PHP 8.2+
 
@@ -62,18 +78,23 @@ Ships **Adminer 6.3.1** ([upstream changelog](https://github.com/vrana/adminer/b
 - PostgreSQL: Export data of GENERATED ALWAYS identity columns with OVERRIDING SYSTEM VALUE
 - PostgreSQL: Don't crash on NUL in the password or the database name (PHP 8.5.13)
 - SQLite: Check the file extension in file: URIs (GHSA-5xfm-7vgj-3f39)
-- SQLite: Disallow ATTACH and VACUUM INTO preceded by a semicolon without the authorizer (PHP < 8.0, PDO < 8.5)
+- SQLite: Disallow ATTACH and VACUUM INTO preceded by a semicolon without the authorizer (PHP \< 8.0, PDO \< 8.5)
 - SQLite: Disallow ATTACH and VACUUM INTO in exporting the SQL command result without the authorizer
 - SQLite PDO: Open databases by file: URIs (PHP 8.1+)
 - ClickHouse: Escape backslash in identifiers (SQL injection)
 - MongoDB: Don't update or delete other documents if a value contains AND or OR, refuse a condition which is not understood
 - Editor: Preserve the aspect ratio of shrunk images (regression from 6.0.0)
+
 ### Plugins
+
 - Call processInput() for <input type="file"> from editInput(), e.g. in AdminerFileUpload (regression from 5.4.2)
+
 ### Internal
+
 - Use a 128-bit cryptographically secure CSRF token
 - Encrypt the password in the session also after the permanent login
 - ESLint: Pin the npm package versions in package.json
+
 ### Changed in the bridge
 
 Nothing. This release moves the `vrana/adminer` pin and nothing else.
@@ -100,9 +121,9 @@ Ships **Adminer 6.3.0** ([upstream changelog](https://github.com/vrana/adminer/b
 - Edit: Don't replace long JSON values by null without PCRE JIT (bug #1373, regression from 6.1.1)
 - Mac: Use ⌘ instead of Ctrl in keyboard shortcuts and write them so
 - MySQL, MariaDB: Upload files up to max_allowed_packet instead of its half
-- MySQL &lt; 5.7.8, MariaDB &lt; 10.1.2: Unsupport found rows timeout
-- MySQLi: Fix transactions in PHP &lt; 5.5 (regression from 6.1.0)
-- MySQL PDO: Fix select in PHP &lt; 5.5.21 (regression from 6.0.0)
+- MySQL \< 5.7.8, MariaDB \< 10.1.2: Unsupport found rows timeout
+- MySQLi: Fix transactions in PHP \< 5.5 (regression from 6.1.0)
+- MySQL PDO: Fix select in PHP \< 5.5.21 (regression from 6.0.0)
 - PostgreSQL: Restore the schema in menu after changing it in SQL command
 - MS SQL Dblib: Don't stop queries after 30 seconds
 - MS SQL, Oracle: Limit the execution time of counting rows in select
@@ -112,12 +133,17 @@ Ships **Adminer 6.3.0** ([upstream changelog](https://github.com/vrana/adminer/b
 - Oracle: Display foreign keys in Database schema
 - Editor: Fix export (bug #1370, regression from 6.0.0)
 - Editor: Fix JavaScript errors in import and export (regression from 5.4.1)
+
 ### Plugins
+
 - Method donation() to replace or hide the donation link
 - Method executeQuery() to wrap every request sent to the database server (bug #1368)
 - New plugin donation: Replace or hide the donation link in the top right corner
+
 ### Internal
+
 - Compilation: Use the short array syntax
+
 ### Changed in the bridge
 
 Nothing. This release moves the `vrana/adminer` pin and nothing else.
@@ -135,8 +161,9 @@ Ships **Adminer 6.2.0** ([upstream changelog](https://github.com/vrana/adminer/b
 
 ### Adminer 6.2.0
 
-- Use the page font instead of monospace in &lt;code> except SQL
-- Keep the leading newline of values in &lt;textarea>
+- Use the page font instead of monospace in \<code> except SQL
+- Keep the leading newline of values in \<textarea>
+
 - Select: Don't link a URL followed by text
 - Edit: Fix the SQL function with a syntax highlighted textarea, keep newlines
 - Edit: Fix JavaScript error with a nullable boolean column
@@ -149,7 +176,7 @@ Ships **Adminer 6.2.0** ([upstream changelog](https://github.com/vrana/adminer/b
 - SQL textarea: Keep the indentation on Enter
 - SQL command: Mark the line of the first error
 - MySQL, MariaDB: Keep the precision of ON UPDATE CURRENT_TIMESTAMP
-- PostgreSQL: Import \connect
+- PostgreSQL: Import \\connect
 - PostgreSQL: Set collation in Create database
 - PostgreSQL: Edit rows with a column of an extension type outside search_path
 - PostgreSQL: Create and drop indexes concurrently
@@ -175,15 +202,20 @@ Ships **Adminer 6.2.0** ([upstream changelog](https://github.com/vrana/adminer/b
 - ClickHouse, Elasticsearch, IGDB, SimpleDB: Don't escape PHP errors twice with html_errors
 - Redis: Report a closed connection and a timeout
 - Editor: Hide the hint for now()
+
 ### Plugins
+
 - Plugin::$optional to let users switch the plugin in AdminerConfig, Plugin::disable() to disable it by default
 - Plugin config: Switch the optional plugins
 - Drivers: Field key 'doc' to link documentation from column names in select and table structure
 - Drivers: Field key 'default_sql' to mark the default value as an SQL expression
 - Method Driver::errorLine() to mark the line of an error in SQL command
-- Attribute data-error-line of the SQL &lt;textarea> for syntax highlighters to mark the line with an error
+- Attribute data-error-line of the SQL \<textarea> for syntax highlighters to mark the line with an error
+
 ### Internal
+
 - ESLint: Check the formatting by @stylistic/eslint-plugin
+
 ### Changed in the bridge
 
 Nothing. This release moves the `vrana/adminer` pin and nothing else.
@@ -208,7 +240,7 @@ Ships **Adminer 6.1.2** ([upstream changelog](https://github.com/vrana/adminer/b
 - Select: Report an unknown column in search instead of a fatal error
 - Export: Print the error also in CSV
 - Export: Skip routines with a hidden definition instead of creating them without the body
-- Login: Report invalid credentials for a wrong password required by Adminer\Password (bug #1351)
+- Login: Report invalid credentials for a wrong password required by Adminer\\Password (bug #1351)
 - Alter foreign key: Keep the original key if altering it fails (regression from 5.0.0)
 - MySQL, SQLite: Search by & (bug #1346)
 - PostgreSQL: List the triggers of a trigger function instead of calling it
@@ -221,7 +253,9 @@ Ships **Adminer 6.1.2** ([upstream changelog](https://github.com/vrana/adminer/b
 - MS SQL: Export the comments of tables and columns, the column comments made the export invalid
 - IGDB, SimpleDB: Fix export of nested values
 - Editor: Offer the row with the typed ID first when searching a foreign key, fix the search in MS SQL and Oracle
+
 ### Plugins
+
 - Method formatSizeValue() to format the sizes of tables, indexes and databases
 - Method Driver::routineTriggers()
 - Method selectColumnInput() to customize choosing a column in select
@@ -230,6 +264,7 @@ Ships **Adminer 6.1.2** ([upstream changelog](https://github.com/vrana/adminer/b
 - Method sqlUrlLength() to limit the length of URLs with the query from SQL command (bug #1358)
 - New plugin select-expression: Type the columns in select with suggestions, also expressions like a+b
 - New plugin sql-url-length: Limit the length of URLs with the query from SQL command, some servers reject them
+
 ### Changed in the bridge
 
 Nothing. This release moves the `vrana/adminer` pin and nothing else.
@@ -282,10 +317,12 @@ Ships **Adminer 6.1.1** ([upstream changelog](https://github.com/vrana/adminer/b
 - ClickHouse: Shorten the links to rows with a long string or geometry by its MD5 hash
 - ClickHouse: Do not round big integers and decimals, e.g. UInt64 or Decimal128, display empty maps and maps with numeric keys as objects
 - ClickHouse: Save the decimals in Array, Map and Tuple exactly, save a Map with other than String keys
-- ClickHouse: Do not turn \b into a backspace (regression from 6.0.0)
+- ClickHouse: Do not turn \\b into a backspace (regression from 6.0.0)
 - Editor: Describe foreign keys by the first string column, not only varchar
 - Editor: Shorten long descriptions of foreign keys
+
 ### Plugins
+
 - Driver plugins: Driver::disconnect() to forget the logged user
 - Driver plugins: Connect to the privileged ports of the driver's own protocol (ClickHouse, Elasticsearch, IMAP)
 - Driver plugins: Driver::hasEstimatedRows() to recount the rows only after an estimate
@@ -295,6 +332,7 @@ Ships **Adminer 6.1.1** ([upstream changelog](https://github.com/vrana/adminer/b
 - Plugin igdb: Log in by the client secret instead of an access token obtained manually
 - New plugin select-foreign: Display the first string column of the referenced row instead of a foreign key value, same as in Adminer Editor
 - New plugin name-patterns: Name new indexes, foreign keys, checks and triggers by your own convention
+
 ### Changed in the bridge
 
 Nothing. This release moves the `vrana/adminer` pin and nothing else.
