@@ -275,6 +275,7 @@ final class AdminerProcess
     {
         $command = [
             ...$this->phpCommand(),
+            ...$this->iniOverrides(),
             '-S',
             '127.0.0.1:0',
             '-t',
@@ -287,7 +288,7 @@ final class AdminerProcess
             0 => ['pipe', 'r'],
             1 => ['file', $outputPath, 'a'],
             2 => ['file', $outputPath, 'a'],
-        ], $pipes, $this->app->basePath());
+        ], $pipes, $this->app->basePath(), $this->environment());
 
         if (! is_resource($process)) {
             throw new RuntimeException('Could not start PHP for the Adminer process.', 502);
@@ -705,6 +706,42 @@ final class AdminerProcess
     }
 
     /**
+     * The CLI reads its own php.ini, whose limits are usually far below the
+     * ones the web server was given; carry the running PHP's limits over so
+     * an import or upload that works inline works in the process too.
+     *
+     * @return list<string>
+     */
+    private function iniOverrides(): array
+    {
+        $overrides = [];
+
+        foreach (['memory_limit', 'post_max_size', 'upload_max_filesize', 'max_input_vars'] as $name) {
+            $value = ini_get($name);
+
+            if (is_string($value) && $value !== '') {
+                array_push($overrides, '-d', $name.'='.$value);
+            }
+        }
+
+        return $overrides;
+    }
+
+    /**
+     * The worker's environment, without the variable that would make the
+     * built-in server fork workers the bridge could not stop.
+     *
+     * @return array<string, string>
+     */
+    private function environment(): array
+    {
+        $environment = getenv();
+        unset($environment['PHP_CLI_SERVER_WORKERS']);
+
+        return $environment;
+    }
+
+    /**
      * @return list<string>
      */
     private function phpCommand(): array
@@ -725,15 +762,9 @@ final class AdminerProcess
             return [PHP_BINARY];
         }
 
-        // The FrankenPHP binary embeds PHP's CLI as its php-cli command.
-        if (PHP_SAPI === 'frankenphp') {
-            $binary = @readlink('/proc/self/exe');
-
-            if ($binary !== false && is_executable($binary)) {
-                return [$binary, 'php-cli'];
-            }
-        }
-
+        // Under FrankenPHP the worker has no CLI of its own (its emulated
+        // `php-cli` command cannot start the built-in web server), but the
+        // official images ship a real `php` next to it.
         $binary = PHP_BINDIR.DIRECTORY_SEPARATOR.'php';
 
         if (is_executable($binary)) {

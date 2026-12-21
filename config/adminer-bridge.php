@@ -87,11 +87,10 @@ return [
     'isolation' => [
         'mode' => 'auto',
 
-        // The command that starts the PHP CLI for 'process' mode, e.g.
-        // ['/usr/local/bin/php'] or ['/usr/local/bin/frankenphp', 'php-cli'].
-        // null detects it: PHP_BINARY under the CLI (Swoole, RoadRunner), the
-        // running binary plus "php-cli" under FrankenPHP on Linux, otherwise
-        // the "php" next to the running PHP's binaries.
+        // The command that starts a real PHP CLI for 'process' mode, e.g.
+        // ['/usr/local/bin/php']. null detects it: PHP_BINARY under the CLI,
+        // otherwise the "php" next to the running PHP's binaries (the
+        // official FrankenPHP images ship one at /usr/local/bin/php).
         'php' => null,
 
         // The file the child process requires to get the application. null

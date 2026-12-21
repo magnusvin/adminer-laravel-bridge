@@ -22,6 +22,10 @@ use Illuminate\Testing\TestResponse;
  * sqlite-bootstrap.php, an Adminer that accepts any password.
  */
 beforeEach(function (): void {
+    if (PHP_OS_FAMILY === 'Windows') {
+        $this->markTestSkipped('Process mode is not supported on Windows.');
+    }
+
     $this->workingDirectory = sys_get_temp_dir().'/adminer-bridge-test-'.bin2hex(random_bytes(8));
     mkdir($this->workingDirectory.'/sessions', 0700, true);
 
@@ -41,6 +45,10 @@ beforeEach(function (): void {
 
 afterEach(function (): void {
     putenv('ADMINER_BRIDGE_TEST_CONFIG');
+
+    if (! isset($this->workingDirectory)) {
+        return;
+    }
 
     $files = new RecursiveIteratorIterator(
         new RecursiveDirectoryIterator($this->workingDirectory, FilesystemIterator::SKIP_DOTS),
