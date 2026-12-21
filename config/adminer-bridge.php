@@ -74,4 +74,37 @@ return [
     // switcher to a set of bundled theme names (folder names under
     // vrana/adminer's designs/ directory, e.g. ['nette', 'dracula']).
     'themes' => null,
+
+    // Adminer declares global functions, classes, and constants, writes its
+    // own output, and calls exit(), so it can only run once per PHP process.
+    //   - 'mode' => 'auto' (default): 'process' under Laravel Octane, where
+    //     one worker process serves many requests, otherwise 'inline'.
+    //   - 'mode' => 'inline': require Adminer inside the current request
+    //     (PHP-FPM, mod_php, `php artisan serve`).
+    //   - 'mode' => 'process': run every Adminer request in a fresh PHP
+    //     process (PHP's built-in web server on a random loopback port) and
+    //     return its response through Laravel.
+    'isolation' => [
+        'mode' => 'auto',
+
+        // The command that starts the PHP CLI for 'process' mode, e.g.
+        // ['/usr/local/bin/php'] or ['/usr/local/bin/frankenphp', 'php-cli'].
+        // null detects it: PHP_BINARY under the CLI (Swoole, RoadRunner), the
+        // running binary plus "php-cli" under FrankenPHP on Linux, otherwise
+        // the "php" next to the running PHP's binaries.
+        'php' => null,
+
+        // The file the child process requires to get the application. null
+        // uses the app's own bootstrap/app.php.
+        'bootstrap' => null,
+
+        // Seconds one Adminer request may take, including starting PHP. The
+        // child is stopped and the request answered with 504 after that.
+        'timeout' => 300,
+
+        // The largest response body (exports included) passed back, in
+        // bytes. It is spooled to a temporary file rather than held in
+        // memory; a larger response is answered with 502.
+        'max_response_bytes' => 512 * 1024 * 1024,
+    ],
 ];

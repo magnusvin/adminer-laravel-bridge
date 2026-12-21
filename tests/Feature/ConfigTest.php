@@ -36,6 +36,13 @@ it('has the expected default config shape', function () {
         'languages' => null,
         'drivers' => null,
         'themes' => null,
+        'isolation' => [
+            'mode' => 'auto',
+            'php' => null,
+            'bootstrap' => null,
+            'timeout' => 300,
+            'max_response_bytes' => 512 * 1024 * 1024,
+        ],
     ]);
 });
 

@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace AdminerBridge\AdminerBridge\Http\Controllers;
 
+use AdminerBridge\AdminerBridge\AdminerAccessGuard;
 use AdminerBridge\AdminerBridge\AdminerBridge;
+use AdminerBridge\AdminerBridge\AdminerProcess;
 use AdminerBridge\AdminerBridge\Http\AlreadySentResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
 
 class AdminerController
 {
@@ -19,12 +22,24 @@ class AdminerController
      * target, so the trailing slash has to be restored by hand and the
      * response built directly instead of via the `redirect()` helper.
      */
-    public function __invoke(Request $request, AdminerBridge $bridge): RedirectResponse|AlreadySentResponse
-    {
+    public function __invoke(
+        Request $request,
+        AdminerBridge $bridge,
+        AdminerAccessGuard $accessGuard,
+        AdminerProcess $process,
+    ): RedirectResponse|AlreadySentResponse|Response {
         if ($request->route('any') === null && ! str_ends_with($request->getPathInfo(), '/')) {
             $query = $request->getQueryString();
 
             return new RedirectResponse($request->getPathInfo().'/'.($query ? "?{$query}" : ''));
+        }
+
+        if ($bridge->runsInProcess()) {
+            // Refuse a disallowed driver before starting a process for it;
+            // the child checks again before Adminer boots.
+            $accessGuard->enforceAllowedDriver();
+
+            return $process->handle($request);
         }
 
         $bridge->serve();

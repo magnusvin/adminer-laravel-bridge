@@ -10,6 +10,7 @@ use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Http\Request;
 use Illuminate\Session\SessionManager;
+use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\Response;
 
 class AdminerBridge
@@ -21,6 +22,25 @@ class AdminerBridge
         private readonly EncryptCookies $encryptCookies,
         private readonly AddQueuedCookiesToResponse $addQueuedCookies,
     ) {}
+
+    /**
+     * Whether Adminer requests run in a fresh PHP process (AdminerProcess)
+     * instead of inline in this one, per `adminer-bridge.isolation.mode`.
+     *
+     * 'auto' looks for Laravel Octane the way the framework itself does
+     * (Illuminate\Routing\ResponseFactory): Octane's start commands put
+     * LARAVEL_OCTANE in the environment of every server they launch, and a
+     * PHP-FPM or `artisan serve` process never has it.
+     */
+    public function runsInProcess(): bool
+    {
+        return match (config('adminer-bridge.isolation.mode', 'auto')) {
+            'process' => true,
+            'inline' => false,
+            'auto', null => isset($_SERVER['LARAVEL_OCTANE']) || getenv('LARAVEL_OCTANE') !== false,
+            default => throw new InvalidArgumentException('adminer-bridge.isolation.mode must be "auto", "inline", or "process".'),
+        };
+    }
 
     /**
      * Hand the request over to the vendored Adminer application.
