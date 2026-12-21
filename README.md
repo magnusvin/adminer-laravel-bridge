@@ -94,10 +94,38 @@ return [
     // switcher to a set of bundled theme names (folders under vrana/adminer's
     // designs/ directory, e.g. ['nette', 'dracula']).
     'themes' => null,
+
+    // How each Adminer request runs: 'auto' (a fresh PHP process under
+    // Laravel Octane, inline otherwise), 'inline', or 'process'. See
+    // "Running under Laravel Octane" below.
+    'isolation' => [
+        'mode' => 'auto',
+        'php' => null,
+        'bootstrap' => null,
+        'timeout' => 300,
+        'max_response_bytes' => 512 * 1024 * 1024,
+    ],
 ];
 ```
 
 By default the Adminer UI is available at `/adminer`. Since Adminer handles its own login and there is no built-in gate, set `guard` (and/or wrap the route behind your own middleware via `route.middleware`) before exposing this in any environment reachable outside your team.
+
+## Running under Laravel Octane
+
+Adminer is a classic PHP script: it declares global functions, classes, and constants, writes its own headers and output, and calls `exit()`. That fits PHP-FPM, where every request gets a fresh process, but not a long-lived worker such as Laravel Octane (FrankenPHP, Swoole, RoadRunner), where one process serves many requests: the first Adminer page that renders without `exit()` leaves its declarations behind, and the next Adminer request in that worker dies with `Cannot redeclare function Adminer\connection()`.
+
+With `isolation.mode` on `'auto'` (the default), the bridge detects Octane the same way Laravel does, from the `LARAVEL_OCTANE` variable Octane's start commands set, and runs every Adminer request in a fresh PHP process instead:
+
+- It starts PHP's built-in web server on a random loopback port with a small router script, forwards the request to it, and returns the child's status, headers, cookies, and body as a normal Laravel response. The built-in server is used rather than the plain CLI because the CLI discards every `header()` call.
+- The child boots your application (`bootstrap/app.php`, or `isolation.bootstrap`), so Adminer's session still goes through the configured Laravel session handler and the route middleware runs once, in the worker.
+- Nothing from the request reaches the command line or the environment. The child reads the request's context (client address, scheme, the cookies Laravel decrypted, and a random token) from its stdin exactly once, refuses any request without that token, and serves a single request before it is stopped.
+- The response body is spooled to a temporary stream, not held in memory, up to `isolation.max_response_bytes`. A child that takes longer than `isolation.timeout` seconds is stopped and the request answered with 504; any other failure on the bridge's side is answered with a plain 502 and logged with the child's output.
+
+`isolation.php` is the command that starts the PHP CLI. Left `null`, it is `PHP_BINARY` under the CLI (Swoole, RoadRunner) and the running FrankenPHP binary's `php-cli` command under FrankenPHP on Linux; set it explicitly anywhere else, e.g. `['/usr/local/bin/frankenphp', 'php-cli']`. Process mode needs `proc_open()` and is not supported on Windows.
+
+Process mode is verified under FrankenPHP only; Swoole and RoadRunner are untested. Adminer's own cookies are sent verbatim by the response's `sendHeaders()`, outside the header bag, so that `EncryptCookies` does not encrypt cookies Adminer reads raw.
+
+Under PHP-FPM, mod_php, or `php artisan serve`, `'auto'` keeps the original behaviour: Adminer is required inline. Set `isolation.mode` to `'inline'` or `'process'` to choose explicitly.
 
 ## Versioning
 
