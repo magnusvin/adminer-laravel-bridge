@@ -6,6 +6,9 @@ namespace AdminerBridge\AdminerBridge;
 
 use AdminerBridge\AdminerBridge\Http\ProcessResponse;
 use Composer\Autoload\ClassLoader;
+use Illuminate\Contracts\Cache\Factory as CacheFactory;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
@@ -108,6 +111,18 @@ final class AdminerProcess
 
     private const int DEFAULT_MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 
+    private const int DEFAULT_MAX_CONCURRENT = 2;
+
+    private const string SLOT_LOCK_PREFIX = 'adminer-bridge:process-slot:';
+
+    /**
+     * How long a slot outlives the timeout, so a worker that dies without
+     * reaching its finally block (killed, out of memory) frees it anyway.
+     */
+    private const int SLOT_TTL_MARGIN_SECONDS = 30;
+
+    private const int BUSY_RETRY_AFTER_SECONDS = 5;
+
     public function __construct(
         private readonly Application $app,
         private readonly LoggerInterface $logger,
@@ -119,8 +134,41 @@ final class AdminerProcess
      * Every failure on the bridge's side (PHP not starting, a timeout, a
      * response that is too large or malformed) becomes a fixed 502/504 text
      * for the client and a log entry with the details for the operator.
+     *
+     * Each process holds one of isolation.max_concurrent slots for as long as
+     * it runs. With every slot taken the request is answered with 503 at
+     * once, without starting PHP, so a burst of slow requests (a login to a
+     * server that does not answer, a long query) cannot fill the server with
+     * child processes that each boot the application.
      */
     public function handle(Request $request): Response
+    {
+        $limit = $this->maxConcurrent();
+        $slot = null;
+
+        if ($limit !== null) {
+            try {
+                $slot = $this->acquireSlot($limit);
+            } catch (Throwable $exception) {
+                return $this->failed($exception, null);
+            }
+
+            if ($slot === null) {
+                return $this->busy($limit);
+            }
+        }
+
+        try {
+            return $this->forward($request);
+        } finally {
+            $this->releaseSlot($slot);
+        }
+    }
+
+    /**
+     * Start the child, send it the request, and read its response back.
+     */
+    private function forward(Request $request): Response
     {
         $deadline = microtime(true) + $this->timeout();
         $output = tmpfile();
@@ -753,6 +801,78 @@ final class AdminerProcess
         unset($environment['PHP_CLI_SERVER_WORKERS']);
 
         return $environment;
+    }
+
+    /**
+     * Take the first free slot: one atomic lock per slot in the default cache
+     * store, held without waiting. null when every slot is taken.
+     *
+     * The lock lives in the cache store, not in this process, so it counts
+     * every worker that shares the store (file on one server, database or
+     * redis across several). The child never takes one: it runs serve(), not
+     * handle().
+     */
+    private function acquireSlot(int $limit): ?Lock
+    {
+        $store = $this->app->make(CacheFactory::class)->store()->getStore();
+
+        if (! $store instanceof LockProvider) {
+            throw new RuntimeException('The default cache store does not support locks, which adminer-bridge.isolation.max_concurrent needs; use one that does, or set it to 0.', 502);
+        }
+
+        $seconds = (int) ceil($this->timeout()) + self::SLOT_TTL_MARGIN_SECONDS;
+
+        for ($slot = 1; $slot <= $limit; $slot++) {
+            $lock = $store->lock(self::SLOT_LOCK_PREFIX.$slot, $seconds);
+
+            if ($lock->get()) {
+                return $lock;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * A slot that cannot be released now expires with its lock.
+     */
+    private function releaseSlot(?Lock $slot): void
+    {
+        if ($slot === null) {
+            return;
+        }
+
+        try {
+            $slot->release();
+        } catch (Throwable $exception) {
+            $this->logger->error('Could not release an Adminer process slot: '.$exception->getMessage(), [
+                'exception' => $exception,
+            ]);
+        }
+    }
+
+    private function busy(int $limit): Response
+    {
+        $this->logger->warning("Adminer process limit reached: {$limit} already running.");
+
+        return new Response('Adminer is busy, try again shortly.', 503, [
+            'Content-Type' => 'text/plain; charset=utf-8',
+            'Retry-After' => (string) self::BUSY_RETRY_AFTER_SECONDS,
+        ]);
+    }
+
+    /**
+     * How many processes may run at once, or null for no limit (0 or null).
+     */
+    private function maxConcurrent(): ?int
+    {
+        $limit = config('adminer-bridge.isolation.max_concurrent', self::DEFAULT_MAX_CONCURRENT);
+
+        if ($limit === null || (is_numeric($limit) && (int) $limit <= 0)) {
+            return null;
+        }
+
+        return is_numeric($limit) ? (int) $limit : self::DEFAULT_MAX_CONCURRENT;
     }
 
     /**

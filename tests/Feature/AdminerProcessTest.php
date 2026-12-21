@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 use AdminerBridge\AdminerBridge\Http\AlreadySentResponse;
 use AdminerBridge\AdminerBridge\Http\ProcessResponse;
+use Illuminate\Cache\ApcStore;
+use Illuminate\Cache\ApcWrapper;
+use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Cookie\CookieValuePrefix;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -12,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
 
@@ -343,6 +347,93 @@ it('keeps an exception in the child out of the response', function (): void {
     expect($response->streamedContent())->not->toContain('must not reach the client');
 });
 
+it('answers 503 at once while every process slot is taken, and frees the slots afterwards', function (string $store, ?int $limit, int $running): void {
+    useSharedLocks($this->workingDirectory, $store);
+
+    if ($limit !== null) {
+        useChildConfig($this->workingDirectory, ['adminer-bridge.isolation.max_concurrent' => $limit]);
+    }
+
+    $held = holdRequests($this->workingDirectory, $running);
+
+    try {
+        $started = microtime(true);
+        $busy = adminerRequest('GET', '/adminer/');
+        $elapsed = microtime(true) - $started;
+    } finally {
+        $statuses = releaseHeldRequests($this->workingDirectory, $held);
+    }
+
+    $busy->assertStatus(503)
+        ->assertHeader('Retry-After', '5');
+
+    expect($busy->getContent())->toBe('Adminer is busy, try again shortly.')
+        ->and($elapsed)->toBeLessThan(1.0)
+        ->and($statuses)->toBe(array_fill(0, $running, 200));
+
+    // Every slot is free again: as many requests can hold one as before.
+    $held = holdRequests($this->workingDirectory, $running);
+
+    expect(releaseHeldRequests($this->workingDirectory, $held))->toBe(array_fill(0, $running, 200));
+})->with([
+    'one slot in the file store' => ['file', 1, 1],
+    'one slot in the database store' => ['database', 1, 1],
+    'the default two slots' => ['file', null, 2],
+]);
+
+it('frees the slot when the process fails', function (array $failure, int $status): void {
+    useSharedLocks($this->workingDirectory, 'file');
+    useChildConfig($this->workingDirectory, ['adminer-bridge.isolation.max_concurrent' => 1, ...$failure]);
+
+    adminerRequest('GET', '/adminer/')->assertStatus($status);
+
+    useChildConfig($this->workingDirectory, [
+        'adminer-bridge.isolation.php' => null,
+        'adminer-bridge.isolation.bootstrap' => processFixture('sqlite-bootstrap.php'),
+        'adminer-bridge.isolation.timeout' => 30,
+        'adminer-bridge.isolation.max_response_bytes' => 64 * 1024 * 1024,
+    ]);
+
+    adminerRequest('GET', '/adminer/')->assertOk();
+})->with([
+    'PHP never listens' => [['adminer-bridge.isolation.php' => [PHP_BINARY, processFixture('not-a-server.php')]], 502],
+    'a timeout' => [['adminer-bridge.isolation.bootstrap' => processFixture('slow-bootstrap.php'), 'adminer-bridge.isolation.timeout' => 1], 504],
+    'a response that is too large' => [['adminer-bridge.isolation.max_response_bytes' => 1024], 502],
+]);
+
+it('puts no limit on the processes when max_concurrent is 0 or null', function (?int $limit): void {
+    useSharedLocks($this->workingDirectory, 'file');
+    useChildConfig($this->workingDirectory, ['adminer-bridge.isolation.max_concurrent' => $limit]);
+
+    // More than the default two slots.
+    $held = holdRequests($this->workingDirectory, 2);
+
+    try {
+        $response = adminerRequest('GET', '/adminer/');
+    } finally {
+        $statuses = releaseHeldRequests($this->workingDirectory, $held);
+    }
+
+    $response->assertOk();
+    expect($statuses)->toBe([200, 200]);
+})->with(['0' => [0], 'null' => [null]]);
+
+it('answers 502 when the cache store cannot hold the process slots', function (): void {
+    // The APC store has no locks; it is never read or written here.
+    Cache::extend('without-locks', fn (): Repository => Cache::repository(new ApcStore(new ApcWrapper)));
+    config(['cache.stores.without-locks' => ['driver' => 'without-locks'], 'cache.default' => 'without-locks']);
+    Log::spy();
+
+    $response = adminerRequest('GET', '/adminer/');
+
+    $response->assertStatus(502);
+    expect($response->getContent())->toBe('Adminer could not handle the request.');
+
+    Log::shouldHaveReceived('error')->withArgs(
+        fn (string $message): bool => str_contains($message, 'does not support locks'),
+    )->once();
+});
+
 it('refuses a request to the child without the token, and serves only one', function (): void {
     $log = $this->workingDirectory.'/server.log';
     $process = proc_open([PHP_BINARY, '-S', '127.0.0.1:0', dirname(__DIR__, 2).'/src/adminer-process.php'], [
@@ -525,13 +616,21 @@ function seedAdminerLogin(string $database): string
 }
 
 /**
- * Run worker.php and collect its responses. Its output goes to files rather
- * than pipes: a child the worker leaves behind keeps the worker's output
- * open, and reading a pipe would wait for that child.
- *
  * @return array{exit: int, output: string, responses: list<array{attempt: int, status: int, response: string, title: ?string}>}
  */
 function runWorker(string $uri, string $cookieHeader, int $count, string $runtime): array
+{
+    return finishWorker(startWorker($uri, $cookieHeader, $count, $runtime));
+}
+
+/**
+ * Start worker.php without waiting for it. Its output goes to files rather
+ * than pipes: a child the worker leaves behind keeps the worker's output
+ * open, and reading a pipe would wait for that child.
+ *
+ * @return array{process: resource, output: array{0: resource, 1: resource}}
+ */
+function startWorker(string $uri, string $cookieHeader, int $count, string $runtime): array
 {
     $stdout = tmpfile();
     $stderr = tmpfile();
@@ -543,6 +642,19 @@ function runWorker(string $uri, string $cookieHeader, int $count, string $runtim
     ], $pipes);
 
     fclose($pipes[0]);
+
+    return ['process' => $process, 'output' => [$stdout, $stderr]];
+}
+
+/**
+ * Wait for a worker.php started by startWorker() and collect its responses.
+ *
+ * @param  array{process: resource, output: array{0: resource, 1: resource}}  $worker
+ * @return array{exit: int, output: string, responses: list<array{attempt: int, status: int, response: string, title: ?string}>}
+ */
+function finishWorker(array $worker): array
+{
+    ['process' => $process, 'output' => [$stdout, $stderr]] = $worker;
 
     $exit = proc_close($process);
 
@@ -564,4 +676,86 @@ function runWorker(string $uri, string $cookieHeader, int $count, string $runtim
     }
 
     return ['exit' => $exit, 'output' => $output.$errors, 'responses' => $responses];
+}
+
+/**
+ * Keep the process slots in a cache store the test shares with the
+ * worker.php processes it starts: a file store, or a SQLite database store,
+ * in the working directory.
+ */
+function useSharedLocks(string $workingDirectory, string $store): void
+{
+    if ($store === 'database') {
+        $database = $workingDirectory.'/locks.sqlite';
+        (new PDO('sqlite:'.$database))->exec('CREATE TABLE cache_locks (key TEXT PRIMARY KEY, owner TEXT NOT NULL, expiration INTEGER NOT NULL)');
+
+        useChildConfig($workingDirectory, [
+            'database.connections.locks' => ['driver' => 'sqlite', 'database' => $database, 'prefix' => '', 'foreign_key_constraints' => false],
+            'cache.default' => 'database',
+            'cache.stores.database.connection' => 'locks',
+            'cache.stores.database.lock_connection' => 'locks',
+            'cache.stores.database.lock_table' => 'cache_locks',
+        ]);
+    } else {
+        useChildConfig($workingDirectory, [
+            'cache.default' => 'file',
+            'cache.stores.file.path' => $workingDirectory.'/cache',
+            'cache.stores.file.lock_path' => $workingDirectory.'/cache',
+        ]);
+    }
+
+    app('cache')->forgetDriver($store);
+}
+
+/**
+ * Start $count Adminer requests in worker.php processes of their own, each
+ * held in its child by blocking-bootstrap.php, and return once every child
+ * has started, so each request holds a process slot. Requests the test sends
+ * itself afterwards boot normally.
+ *
+ * @return list<array{process: resource, output: array{0: resource, 1: resource}}>
+ */
+function holdRequests(string $workingDirectory, int $count): array
+{
+    @unlink($workingDirectory.'/release');
+    array_map(unlink(...), glob($workingDirectory.'/started-*') ?: []);
+
+    useChildConfig($workingDirectory, ['adminer-bridge.isolation.bootstrap' => processFixture('blocking-bootstrap.php')]);
+
+    $held = [];
+
+    for ($started = 0; $started < $count; $started++) {
+        $held[] = startWorker('/adminer/', '', 1, 'octane');
+    }
+
+    for ($waited = 0; count(glob($workingDirectory.'/started-*') ?: []) < $count && $waited < 1000; $waited++) {
+        usleep(10_000);
+    }
+
+    useChildConfig($workingDirectory, ['adminer-bridge.isolation.bootstrap' => processFixture('sqlite-bootstrap.php')]);
+
+    if (count(glob($workingDirectory.'/started-*') ?: []) < $count) {
+        releaseHeldRequests($workingDirectory, $held);
+
+        throw new RuntimeException("Fewer than {$count} held requests started a process.");
+    }
+
+    return $held;
+}
+
+/**
+ * Let the requests holdRequests() started finish, and return the status
+ * each was answered with.
+ *
+ * @param  list<array{process: resource, output: array{0: resource, 1: resource}}>  $held
+ * @return list<int>
+ */
+function releaseHeldRequests(string $workingDirectory, array $held): array
+{
+    touch($workingDirectory.'/release');
+
+    return array_map(
+        fn (array $worker): int => finishWorker($worker)['responses'][0]['status'] ?? 0,
+        $held,
+    );
 }

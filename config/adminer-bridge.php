@@ -106,5 +106,16 @@ return [
         // in memory, and sent only once it is complete; a larger response is
         // answered with 502, so raise this to export larger dumps.
         'max_response_bytes' => 64 * 1024 * 1024,
+
+        // How many Adminer processes may run at once. A request beyond that
+        // is answered with 503 and a Retry-After header without starting
+        // PHP, so a burst of slow requests (a login to a server that does not
+        // answer, a long query) cannot fill the server with processes that
+        // each boot the application. Each slot is an atomic lock in the
+        // default cache store, so the store must support locks and be shared
+        // by the workers the limit should cover: file on one server, database
+        // or redis across several (with array, each worker counts only
+        // itself). 0 or null puts no limit on them.
+        'max_concurrent' => 2,
     ],
 ];
