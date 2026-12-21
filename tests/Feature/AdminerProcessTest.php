@@ -87,7 +87,7 @@ it('still requires Adminer into the running process in inline mode', function ()
         ->and($result['responses'][0]['response'])->toBe(AlreadySentResponse::class)
         ->and($result['responses'][0]['title'])->toStartWith('Database: ')
         ->and($result['exit'])->not->toBe(0)
-        ->and($result['output'])->toContain('Cannot redeclare function Adminer\\');
+        ->and($result['output'])->toMatch('/Cannot redeclare (function )?Adminer\\\\/');
 });
 
 it('serves the login page with its own headers and cookies', function (): void {

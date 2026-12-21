@@ -112,7 +112,7 @@ By default the Adminer UI is available at `/adminer`. Since Adminer handles its 
 
 ## Running under Laravel Octane
 
-Adminer is a classic PHP script: it declares global functions, classes, and constants, writes its own headers and output, and calls `exit()`. That fits PHP-FPM, where every request gets a fresh process, but not a long-lived worker such as Laravel Octane (FrankenPHP, Swoole, RoadRunner), where one process serves many requests: the first Adminer page that renders without `exit()` leaves its declarations behind, and the next Adminer request in that worker dies with `Cannot redeclare function Adminer\connection()`.
+Adminer is a classic PHP script: it declares global functions, classes, and constants, writes its own headers and output, and calls `exit()`. That fits PHP-FPM, where every request gets a fresh process, but not a long-lived worker such as Laravel Octane (FrankenPHP, Swoole, RoadRunner), where one process serves many requests: the first Adminer page that renders without `exit()` leaves its declarations behind, and the next Adminer request in that worker dies with a fatal `Cannot redeclare … Adminer\connection()` error.
 
 With `isolation.mode` on `'auto'` (the default), the bridge detects Octane the same way Laravel does, from the `LARAVEL_OCTANE` variable Octane's start commands set, and runs every Adminer request in a fresh PHP process instead:
 
