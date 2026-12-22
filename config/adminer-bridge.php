@@ -87,10 +87,14 @@ return [
     'isolation' => [
         'mode' => 'auto',
 
-        // The command that starts a real PHP CLI for 'process' mode, e.g.
-        // ['/usr/local/bin/php']. null detects it: PHP_BINARY under the CLI,
-        // otherwise the "php" next to the running PHP's binaries (the
-        // official FrankenPHP images ship one at /usr/local/bin/php).
+        // The command that starts a PHP CLI for 'process' mode, e.g.
+        // ['/usr/local/bin/php']. null detects one of the running PHP's own
+        // build: PHP_BINARY under the CLI, otherwise the "php" next to the
+        // running PHP's binaries (the official FrankenPHP images ship one at
+        // /usr/local/bin/php), and under a static FrankenPHP binary, which
+        // has none, the binary's own `php-cli` command (/proc/self/exe, so
+        // Linux only). It never looks for a "php" in PATH, which may be
+        // another PHP version; set this when none of those exists.
         'php' => null,
 
         // The file the child process requires to get the application. null

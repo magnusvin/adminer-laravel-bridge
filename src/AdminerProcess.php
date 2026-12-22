@@ -905,8 +905,25 @@ final class AdminerProcess
      */
     private function phpCommand(): array
     {
-        $configured = config('adminer-bridge.isolation.php');
+        return self::phpCommandFor(config('adminer-bridge.isolation.php'), PHP_SAPI, PHP_BINARY, PHP_BINDIR);
+    }
 
+    /**
+     * The command that starts PHP for the child: the configured one, or one
+     * detected from the running PHP's SAPI, binary, and binary directory.
+     *
+     * Only a PHP of the worker's own build is picked, never a `php` looked
+     * up in PATH, which may be another version with other extensions.
+     *
+     * @internal Takes the runtime as arguments so the choice can be tested
+     *           for runtimes other than the one running the tests.
+     *
+     * @param  mixed  $configured  adminer-bridge.isolation.php
+     * @param  string  $self  the running executable, as the kernel names it
+     * @return list<string>
+     */
+    public static function phpCommandFor(mixed $configured, string $sapi, string $binary, string $binaryDirectory, string $self = '/proc/self/exe'): array
+    {
         if (is_string($configured) && $configured !== '') {
             return [$configured];
         }
@@ -917,20 +934,30 @@ final class AdminerProcess
 
         // PHP_BINARY is empty under FrankenPHP and the PHP-FPM binary under
         // PHP-FPM, so it only names a CLI when this is the CLI.
-        if (PHP_SAPI === 'cli' && is_executable(PHP_BINARY)) {
-            return [PHP_BINARY];
-        }
-
-        // Under FrankenPHP the worker has no CLI of its own (its emulated
-        // `php-cli` command cannot start the built-in web server), but the
-        // official images ship a real `php` next to it.
-        $binary = PHP_BINDIR.DIRECTORY_SEPARATOR.'php';
-
-        if (is_executable($binary)) {
+        if ($sapi === 'cli' && is_executable($binary)) {
             return [$binary];
         }
 
-        throw new RuntimeException('Could not find a PHP CLI for the Adminer process; set adminer-bridge.isolation.php.', 502);
+        // The official FrankenPHP images ship a real `php` of the same build
+        // next to it; there, the FrankenPHP binary's own `php-cli` command
+        // cannot start the built-in web server.
+        $php = $binaryDirectory.DIRECTORY_SEPARATOR.'php';
+
+        if (is_executable($php)) {
+            return [$php];
+        }
+
+        // A static FrankenPHP binary has no `php` beside it (its PHP_BINDIR
+        // is /bin), but its embedded CLI can start the built-in web server:
+        // the child is then the worker's own binary, with the same PHP
+        // version and extensions.
+        if ($sapi === 'frankenphp' && is_executable($self)) {
+            return [$self, 'php-cli'];
+        }
+
+        throw new RuntimeException($sapi === 'frankenphp'
+            ? "Could not find a PHP CLI for the Adminer process: {$php} is not executable, and neither is {$self} to run FrankenPHP's php-cli; set adminer-bridge.isolation.php."
+            : "Could not find a PHP CLI for the Adminer process: {$php} is not executable; set adminer-bridge.isolation.php.", 502);
     }
 
     private function timeout(): float
