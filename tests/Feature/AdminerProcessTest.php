@@ -240,6 +240,57 @@ it('drops a header value that would add a header of its own to the forwarded req
         ->and((string) ($recorded['HTTP_X_EVIL'] ?? ''))->not->toContain('Injected');
 });
 
+it('starts the child with the running PHP\'s limits, not the CLI\'s', function (): void {
+    useChildConfig($this->workingDirectory, ['adminer-bridge.isolation.bootstrap' => processFixture('recording-bootstrap.php')]);
+
+    // The worker's limit differs from whatever the CLI's php.ini gives.
+    $limits = ['memory_limit', 'post_max_size', 'upload_max_filesize', 'max_input_vars'];
+    $original = ini_get('memory_limit');
+    ini_set('memory_limit', '321M');
+
+    try {
+        adminerRequest('GET', '/adminer/')->assertOk();
+    } finally {
+        ini_set('memory_limit', (string) $original);
+    }
+
+    $ini = recordedRuntime($this->workingDirectory)['ini'];
+
+    expect($ini['memory_limit'])->toBe('321M')
+        ->and($ini['post_max_size'])->toBe(ini_get('post_max_size'))
+        ->and($ini['upload_max_filesize'])->toBe(ini_get('upload_max_filesize'))
+        ->and($ini['max_input_vars'])->toBe(ini_get('max_input_vars'))
+        ->and(array_keys($ini))->toBe($limits);
+});
+
+it('keeps PHP_CLI_SERVER_WORKERS from the child, which would fork workers the bridge cannot stop', function (): void {
+    useChildConfig($this->workingDirectory, ['adminer-bridge.isolation.bootstrap' => processFixture('recording-bootstrap.php')]);
+    putenv('PHP_CLI_SERVER_WORKERS=3');
+
+    try {
+        adminerRequest('GET', '/adminer/')->assertOk();
+    } finally {
+        putenv('PHP_CLI_SERVER_WORKERS');
+    }
+
+    $runtime = recordedRuntime($this->workingDirectory);
+
+    expect($runtime['workers'])->toBeFalse();
+});
+
+it('passes the rest of the worker\'s environment on to the child', function (): void {
+    useChildConfig($this->workingDirectory, ['adminer-bridge.isolation.bootstrap' => processFixture('recording-bootstrap.php')]);
+    putenv('ADMINER_BRIDGE_TEST_MARKER=passed-on');
+
+    try {
+        adminerRequest('GET', '/adminer/')->assertOk();
+    } finally {
+        putenv('ADMINER_BRIDGE_TEST_MARKER');
+    }
+
+    expect(recordedRuntime($this->workingDirectory)['marker'])->toBe('passed-on');
+});
+
 it('refuses a request URI that would break the forwarded request line', function (): void {
     useChildConfig($this->workingDirectory, ['adminer-bridge.isolation.bootstrap' => processFixture('recording-bootstrap.php')]);
 
@@ -758,4 +809,16 @@ function releaseHeldRequests(string $workingDirectory, array $held): array
         fn (array $worker): int => finishWorker($worker)['responses'][0]['status'] ?? 0,
         $held,
     );
+}
+
+/**
+ * What recording-bootstrap.php saw of the child's PHP: its limits and the
+ * PHP_CLI_SERVER_WORKERS (false when unset).
+ *
+ * @return array{ini: array<string, string>, workers: string|false, marker: string|false}
+ */
+function recordedRuntime(string $workingDirectory): array
+{
+    /** @var array{ini: array<string, string>, workers: string|false, marker: string|false} */
+    return json_decode((string) file_get_contents($workingDirectory.'/runtime.json'), true, flags: JSON_THROW_ON_ERROR);
 }
