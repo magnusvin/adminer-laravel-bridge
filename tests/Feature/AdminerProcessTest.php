@@ -10,6 +10,7 @@ use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
@@ -50,6 +51,14 @@ afterEach(function (): void {
         return;
     }
 
+    // A child whose parent died before stopping it still listens, and holds
+    // on to the output of the processes it inherited it from.
+    $children = $this->workingDirectory.'/children';
+
+    foreach (is_file($children) ? (array) file($children, FILE_IGNORE_NEW_LINES) : [] as $pid) {
+        proc_close(proc_open(['kill', '-9', $pid], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes));
+    }
+
     $files = new RecursiveIteratorIterator(
         new RecursiveDirectoryIterator($this->workingDirectory, FilesystemIterator::SKIP_DOTS),
         RecursiveIteratorIterator::CHILD_FIRST,
@@ -74,6 +83,55 @@ it('serves Adminer request after request from one long-lived process', function 
         expect($response['status'])->toBe(200)
             ->and($response['response'])->toBe(ProcessResponse::class)
             ->and($response['title'])->toStartWith('Database: ');
+    }
+});
+
+it('waits for the process past PHP\'s own time limit, up to the timeout', function (): void {
+    // Octane gives every request a time limit, which FrankenPHP and ZTS
+    // builds count in wall-clock time. Reached while the worker waited for
+    // the child, it ended the worker with a fatal error that skipped the
+    // clean-up. Whether the limit counts the wait depends on the platform,
+    // so the test reads the limit itself where the wait ends: the timeout
+    // is logged in a catch block, before the finally block puts the limit
+    // back.
+    config([
+        'adminer-bridge.isolation.bootstrap' => processFixture('slow-bootstrap.php'),
+        'adminer-bridge.isolation.timeout' => 1,
+    ]);
+
+    $limits = [];
+
+    Log::listen(function (MessageLogged $event) use (&$limits): void {
+        if (str_starts_with($event->message, 'Adminer process failed')) {
+            $limits[] = ini_get('max_execution_time');
+        }
+    });
+
+    set_time_limit(7);
+
+    try {
+        $response = adminerRequest('GET', '/adminer/');
+        $after = ini_get('max_execution_time');
+    } finally {
+        set_time_limit(0);
+    }
+
+    $response->assertStatus(504);
+
+    // The timeout plus 10 seconds while it waited, 7 again afterwards.
+    expect($limits)->toBe(['11'])
+        ->and($after)->toBe('7');
+});
+
+it('puts PHP\'s own time limit back afterwards, since a worker keeps it for its next request', function (): void {
+    set_time_limit(7);
+
+    try {
+        adminerRequest('GET', '/adminer/')->assertOk();
+
+        expect(ini_get('max_execution_time'))->toBe('7');
+    } finally {
+        set_time_limit(0);
     }
 });
 
@@ -467,25 +525,37 @@ function seedAdminerLogin(string $database): string
 }
 
 /**
+ * Run worker.php and collect its responses. Its output goes to files rather
+ * than pipes: a child the worker leaves behind keeps the worker's output
+ * open, and reading a pipe would wait for that child.
+ *
  * @return array{exit: int, output: string, responses: list<array{attempt: int, status: int, response: string, title: ?string}>}
  */
 function runWorker(string $uri, string $cookieHeader, int $count, string $runtime): array
 {
+    $stdout = tmpfile();
+    $stderr = tmpfile();
+
     $process = proc_open([PHP_BINARY, processFixture('worker.php'), $uri, $cookieHeader, (string) $count, $runtime], [
         0 => ['pipe', 'r'],
-        1 => ['pipe', 'w'],
-        2 => ['pipe', 'w'],
+        1 => $stdout,
+        2 => $stderr,
     ], $pipes);
 
     fclose($pipes[0]);
-    $stdout = (string) stream_get_contents($pipes[1]);
-    $stderr = (string) stream_get_contents($pipes[2]);
-    fclose($pipes[1]);
-    fclose($pipes[2]);
+
+    $exit = proc_close($process);
+
+    rewind($stdout);
+    rewind($stderr);
+    $output = (string) stream_get_contents($stdout);
+    $errors = (string) stream_get_contents($stderr);
+    fclose($stdout);
+    fclose($stderr);
 
     $responses = [];
 
-    foreach (explode("\n", $stdout) as $line) {
+    foreach (explode("\n", $output) as $line) {
         $decoded = json_decode($line, true);
 
         if (is_array($decoded) && isset($decoded['attempt'])) {
@@ -493,5 +563,5 @@ function runWorker(string $uri, string $cookieHeader, int $count, string $runtim
         }
     }
 
-    return ['exit' => proc_close($process), 'output' => $stdout.$stderr, 'responses' => $responses];
+    return ['exit' => $exit, 'output' => $output.$errors, 'responses' => $responses];
 }

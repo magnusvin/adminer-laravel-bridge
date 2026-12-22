@@ -100,6 +100,12 @@ final class AdminerProcess
 
     private const int STOP_GRACE_MICROSECONDS = 2_000_000;
 
+    /**
+     * How far PHP's time limit is lifted beyond the timeout, to stop the
+     * child and answer after the deadline.
+     */
+    private const int TIME_LIMIT_MARGIN_SECONDS = 10;
+
     private const int DEFAULT_MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 
     public function __construct(
@@ -121,6 +127,7 @@ final class AdminerProcess
         $outputReader = null;
         $process = null;
         $socket = null;
+        $timeLimit = null;
 
         try {
             if ($output === false) {
@@ -135,6 +142,7 @@ final class AdminerProcess
             }
 
             $token = bin2hex(random_bytes(32));
+            $timeLimit = $this->liftTimeLimit();
             $process = $this->start($outputPath, $this->context($request, $token));
             $port = $this->waitForPort($process, $outputReader, $deadline);
             $socket = $this->connect($port, $deadline);
@@ -159,6 +167,10 @@ final class AdminerProcess
 
             if (is_resource($output)) {
                 fclose($output);
+            }
+
+            if ($timeLimit !== null) {
+                set_time_limit($timeLimit);
             }
         }
     }
@@ -741,6 +753,31 @@ final class AdminerProcess
         unset($environment['PHP_CLI_SERVER_WORKERS']);
 
         return $environment;
+    }
+
+    /**
+     * Lift PHP's own time limit to cover the wait on the child, and return
+     * the limit to put back afterwards (null when it was not changed).
+     *
+     * Octane sets max_execution_time for every request, and FrankenPHP
+     * counts it in wall-clock time, while this request mostly waits on the
+     * child. When that limit ran out first, the fatal error skipped every
+     * finally block: the child was left running, and the request never got
+     * its 504. isolation.timeout bounds the wait instead, and the old limit
+     * is put back, since a worker keeps it for its next request.
+     */
+    private function liftTimeLimit(): ?int
+    {
+        $limit = (int) ini_get('max_execution_time');
+        $needed = (int) ceil($this->timeout()) + self::TIME_LIMIT_MARGIN_SECONDS;
+
+        if ($limit <= 0 || $limit >= $needed) {
+            return null;
+        }
+
+        set_time_limit($needed);
+
+        return $limit;
     }
 
     /**
