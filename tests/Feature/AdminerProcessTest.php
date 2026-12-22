@@ -161,6 +161,38 @@ it('forwards the client headers to Adminer', function (): void {
         ->each->toContain('path=/behind-a-proxy/adminer/');
 });
 
+it('drops a header value that would add a header of its own to the forwarded request', function (): void {
+    useChildConfig($this->workingDirectory, ['adminer-bridge.isolation.bootstrap' => processFixture('recording-bootstrap.php')]);
+
+    $response = adminerRequest('GET', '/adminer/', server: [
+        'HTTP_X_EVIL' => "a\r\nX-Injected: 1",
+        'HTTP_X_HARMLESS' => 'kept',
+    ]);
+
+    $response->assertOk();
+
+    $recorded = recordedRequest($this->workingDirectory);
+
+    expect($recorded)->toHaveKey('HTTP_X_HARMLESS', 'kept')
+        ->not->toHaveKey('HTTP_X_INJECTED')
+        ->and((string) ($recorded['HTTP_X_EVIL'] ?? ''))->not->toContain('Injected');
+});
+
+it('refuses a request URI that would break the forwarded request line', function (): void {
+    useChildConfig($this->workingDirectory, ['adminer-bridge.isolation.bootstrap' => processFixture('recording-bootstrap.php')]);
+
+    // The path still matches the route; what follows would end the request
+    // line and add a header of its own.
+    $request = Request::create('http://localhost/adminer/');
+    $request->server->set('REQUEST_URI', "/adminer/?x=a HTTP/1.1\r\nX-Injected: 1\r\nX-Padding: ");
+
+    $response = handleAdminerRequest($request);
+
+    $response->assertStatus(400);
+    expect($response->getContent())->toBe('Bad request.')
+        ->and($this->workingDirectory.'/request.json')->not->toBeFile();
+});
+
 it('keeps the session in the cookie session driver, decrypted by the parent and written by the child', function (): void {
     useChildConfig($this->workingDirectory, [
         'session.driver' => 'cookie',
@@ -346,8 +378,11 @@ function adminerRequest(string $method, string $uri, array $parameters = [], arr
     }
 
     // PHP url-decodes cookie values when it parses the Cookie header.
-    $request = Request::create('http://localhost'.$uri, $method, $parameters, array_map(urldecode(...), $cookies), $files, $server);
+    return handleAdminerRequest(Request::create('http://localhost'.$uri, $method, $parameters, array_map(urldecode(...), $cookies), $files, $server));
+}
 
+function handleAdminerRequest(Request $request): TestResponse
+{
     $kernel = app(Kernel::class);
     $response = $kernel->handle($request);
     $kernel->terminate($request, $response);
@@ -392,6 +427,20 @@ function encryptedSessionCookie(string $name, string $data): string
     $payload = json_encode(['data' => $data, 'expires' => time() + 3600], JSON_THROW_ON_ERROR);
 
     return $encrypter->encrypt(CookieValuePrefix::create($name, $encrypter->getKey()).$payload, false);
+}
+
+/**
+ * What recording-bootstrap.php saw in the child: REQUEST_URI and HTTP_*.
+ *
+ * @return array<string, mixed>
+ */
+function recordedRequest(string $workingDirectory): array
+{
+    $file = $workingDirectory.'/request.json';
+
+    expect($file)->toBeFile();
+
+    return (array) json_decode((string) file_get_contents($file), true);
 }
 
 function formToken(TestResponse $page): string
