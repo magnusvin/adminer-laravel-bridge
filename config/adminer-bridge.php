@@ -102,8 +102,9 @@ return [
         'timeout' => 300,
 
         // The largest response body (exports included) passed back, in
-        // bytes. It is spooled to a temporary file rather than held in
-        // memory; a larger response is answered with 502.
-        'max_response_bytes' => 512 * 1024 * 1024,
+        // bytes: 64 MiB. It is spooled to a temporary file rather than held
+        // in memory, and sent only once it is complete; a larger response is
+        // answered with 502, so raise this to export larger dumps.
+        'max_response_bytes' => 64 * 1024 * 1024,
     ],
 ];

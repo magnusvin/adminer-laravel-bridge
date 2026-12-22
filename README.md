@@ -103,7 +103,7 @@ return [
         'php' => null,
         'bootstrap' => null,
         'timeout' => 300,
-        'max_response_bytes' => 512 * 1024 * 1024,
+        'max_response_bytes' => 64 * 1024 * 1024,
     ],
 ];
 ```
@@ -119,7 +119,7 @@ With `isolation.mode` on `'auto'` (the default), the bridge detects Octane the s
 - It starts PHP's built-in web server on a random loopback port with a small router script, forwards the request to it, and returns the child's status, headers, cookies, and body as a normal Laravel response. The built-in server is used rather than the plain CLI because the CLI discards every `header()` call.
 - The child boots your application (`bootstrap/app.php`, or `isolation.bootstrap`), so Adminer's session still goes through the configured Laravel session handler and the route middleware runs once, in the worker.
 - Nothing from the request reaches the command line or the environment. The child reads the request's context (client address, scheme, the cookies Laravel decrypted, and a random token) from its stdin exactly once, refuses any request without that token, and serves a single request before it is stopped.
-- The response body is spooled to a temporary stream, not held in memory, up to `isolation.max_response_bytes`. A child that takes longer than `isolation.timeout` seconds is stopped and the request answered with 504; a request the bridge cannot forward is answered with 400, and any other failure on the bridge's side with a plain 502 and logged with the child's output.
+- The response body is spooled to a temporary stream, not held in memory, up to `isolation.max_response_bytes` (64 MiB by default; a larger response, such as a big export, is answered with 502, so raise it if you need one), and sent once it is complete. A child that takes longer than `isolation.timeout` seconds (300 by default) is stopped and the request answered with 504; a request the bridge cannot forward is answered with 400, and any other failure on the bridge's side with a plain 502 and logged with the child's output.
 
 `isolation.php` is the command that starts a real PHP CLI. Left `null`, it is `PHP_BINARY` when the worker is itself a CLI, otherwise the `php` next to the running PHP's binaries, which is `/usr/local/bin/php` in the official FrankenPHP Docker images. FrankenPHP's own `php-cli` command cannot start PHP's built-in web server, so a static FrankenPHP binary without a separate `php` needs `isolation.php` pointing at one, e.g. `['/usr/local/bin/php']`. The child starts with the running PHP's `memory_limit`, `post_max_size`, `upload_max_filesize` and `max_input_vars` rather than the CLI's `php.ini` values. Process mode needs `proc_open()` and is not supported on Windows.
 

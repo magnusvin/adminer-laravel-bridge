@@ -41,7 +41,7 @@ it('has the expected default config shape', function () {
             'php' => null,
             'bootstrap' => null,
             'timeout' => 300,
-            'max_response_bytes' => 512 * 1024 * 1024,
+            'max_response_bytes' => 64 * 1024 * 1024,
         ],
     ]);
 });

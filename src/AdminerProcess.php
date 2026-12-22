@@ -100,6 +100,8 @@ final class AdminerProcess
 
     private const int STOP_GRACE_MICROSECONDS = 2_000_000;
 
+    private const int DEFAULT_MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
+
     public function __construct(
         private readonly Application $app,
         private readonly LoggerInterface $logger,
@@ -783,9 +785,9 @@ final class AdminerProcess
 
     private function maxResponseBytes(): int
     {
-        $limit = config('adminer-bridge.isolation.max_response_bytes', 512 * 1024 * 1024);
+        $limit = config('adminer-bridge.isolation.max_response_bytes', self::DEFAULT_MAX_RESPONSE_BYTES);
 
-        return is_numeric($limit) && $limit > 0 ? (int) $limit : 512 * 1024 * 1024;
+        return is_numeric($limit) && $limit > 0 ? (int) $limit : self::DEFAULT_MAX_RESPONSE_BYTES;
     }
 
     /**
