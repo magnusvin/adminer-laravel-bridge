@@ -1,8 +1,23 @@
 # Release Notes
 
-## [Unreleased](https://github.com/magnusvin/adminer-laravel-bridge/commits/main/compare/6.3.3.1...HEAD)
+## [Unreleased](https://github.com/magnusvin/adminer-laravel-bridge/commits/main/compare/6.3.3.2...HEAD)
 
 No unreleased changes yet. See [Versioning](README.md#versioning) for how release version numbers are chosen.
+
+## [6.3.3.2](https://github.com/magnusvin/adminer-laravel-bridge/commits/main/compare/6.3.3.1...6.3.3.2) - 2026-12-22
+
+Ships **Adminer 6.3.3** ([upstream changelog](https://github.com/vrana/adminer/blob/v6.3.3/CHANGELOG.md)). No Adminer change: this is a bridge-only release that hardens the Laravel Octane process mode added in 6.3.3.1.
+
+### Changed in the bridge
+
+- **Static FrankenPHP binaries work.** The Linux release binaries Laravel Octane downloads have no `php` next to them, so every Adminer request under them was answered with 502. The child is now the worker's own binary as `/proc/self/exe php-cli`, which starts PHP's built-in web server on the PHP 8.6 builds FrankenPHP ships in those binaries. The official Docker images keep using their `/usr/local/bin/php`, and `isolation.php` still overrides the detection. Nothing is looked up in `PATH`.
+- **New `isolation.max_concurrent` (default 2).** At most this many Adminer processes run at once; a request beyond that is answered with 503 and `Retry-After: 5` without starting PHP, so a burst of slow requests cannot fill the server with processes that each boot your application. The slots are atomic locks in the default cache store, so that store must support locks (`file`, `database`, `redis`); with one that does not, Adminer requests are answered with 502 and the reason is logged. Set it to `0` or `null` for no limit.
+- **`isolation.max_response_bytes` now defaults to 64 MiB** (was 512 MiB), because the whole response is held on the worker's disk until it is complete. A larger response, such as a big export, is answered with 502; raise the setting if you need one.
+- **PHP's time limit no longer kills the wait.** Octane's `max_execution_time` could end a request in `fread()` before `isolation.timeout`, skipping the cleanup: the child was left running and the client got 500 instead of 504. The limit is lifted to `isolation.timeout` plus 10 seconds for the wait and put back afterwards.
+- The child starts with the running PHP's `memory_limit`, `post_max_size`, `upload_max_filesize`, and `max_input_vars`, and without an inherited `PHP_CLI_SERVER_WORKERS`.
+- More tests: the forwarded request line and headers, slot handling, the time limit, the PHP command detection for each runtime, and the limits and environment the child starts with. The type coverage check now gets enough memory to analyse every file.
+
+Process mode is verified under Laravel Octane with FrankenPHP only, and is not supported on Windows. See [Running under Laravel Octane](https://github.com/magnusvin/adminer-laravel-bridge#running-under-laravel-octane).
 
 ## [6.3.3.1](https://github.com/magnusvin/adminer-laravel-bridge/commits/main/compare/6.3.3.0...6.3.3.1) - 2026-12-21
 
@@ -162,46 +177,85 @@ Ships **Adminer 6.2.0** ([upstream changelog](https://github.com/vrana/adminer/b
 ### Adminer 6.2.0
 
 - Use the page font instead of monospace in \<code> except SQL
+  
 - Keep the leading newline of values in \<textarea>
-
+  
 - Select: Don't link a URL followed by text
+  
 - Edit: Fix the SQL function with a syntax highlighted textarea, keep newlines
+  
 - Edit: Fix JavaScript error with a nullable boolean column
+  
 - Alter table: Label the auto-increment column A_I instead of AI (bug #1360)
+  
 - Alter table: Set the default value as an SQL expression by DEFAULT SQL
+  
 - Create database: Search collations (bug #1362)
+  
 - Database schema: Don't widen tables by others in the column (regression from 6.0.1)
+  
 - Foreign key: Hide system databases and schemas
+  
 - Foreign key: Set the name
+  
 - SQL textarea: Keep the indentation on Enter
+  
 - SQL command: Mark the line of the first error
+  
 - MySQL, MariaDB: Keep the precision of ON UPDATE CURRENT_TIMESTAMP
+  
 - PostgreSQL: Import \\connect
+  
 - PostgreSQL: Set collation in Create database
+  
 - PostgreSQL: Edit rows with a column of an extension type outside search_path
+  
 - PostgreSQL: Create and drop indexes concurrently
+  
 - PostgreSQL: Drop a unique index without a constraint
+  
 - PostgreSQL: Save binary data with standard_conforming_strings off
+  
 - PostgreSQL: Fix inserting the CURRENT_DATE default
+  
 - PostgreSQL: Don't report SELECT without columns as affected rows (fix #1365)
+  
 - PostgreSQL PDO: Compute the number of tables in databases
+  
 - PostgreSQL PDO: Export databases from the server level
+  
 - PostgreSQL, MS SQL, Oracle: Mark and recreate invalid indexes
+  
 - SQLite: Name checks and keep their names when altering the table
+  
 - SQLite: Fix recreating a table referenced by foreign keys or triggers
+  
 - SQLite: Keep the declared column types in Alter table
+  
 - SQLite: Offer current_date and current_timestamp in Insert
+  
 - SQLite: Display and edit the comments of tables and columns written as -- after the definitions
+  
 - SQLite: Don't report the affected rows of the previous statement after DROP TABLE and other statements
+  
 - SQLite 3.53+: Alter checks without recreating the table
+  
 - MS SQL: Alter an index without renaming it
+  
 - MS SQL: Drop a unique constraint in Alter indexes
+  
 - Oracle: Link documentation of data dictionary views
+  
 - Oracle: Fix inserting the CURRENT_TIMESTAMP default
+  
 - Firebird: Support PDO_Firebird, drop the unmaintained InterBase extension
+  
 - ClickHouse, Elasticsearch, IGDB, SimpleDB: Don't escape PHP errors twice with html_errors
+  
 - Redis: Report a closed connection and a timeout
+  
 - Editor: Hide the hint for now()
+  
 
 ### Plugins
 
