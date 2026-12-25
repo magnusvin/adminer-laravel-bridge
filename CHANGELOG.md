@@ -1,8 +1,31 @@
 # Release Notes
 
-## [Unreleased](https://github.com/magnusvin/adminer-laravel-bridge/commits/main/compare/6.3.3.2...HEAD)
+## [Unreleased](https://github.com/magnusvin/adminer-laravel-bridge/commits/main/compare/6.3.4.0...HEAD)
 
 No unreleased changes yet. See [Versioning](README.md#versioning) for how release version numbers are chosen.
+
+## [6.3.4.0](https://github.com/magnusvin/adminer-laravel-bridge/commits/main/compare/6.3.3.2...6.3.4.0) - 2026-12-25
+
+Ships **Adminer 6.3.4** ([upstream changelog](https://github.com/vrana/adminer/blob/v6.3.4/CHANGELOG.md)).
+
+### Adminer 6.3.4
+
+- Display tooltips on touch devices after tapping the text or the question mark
+- SQL command, Import: Fix splitting queries (GHSA-g58q-jvwr-x3pg)
+- PostgreSQL PDO: Disallow NUL in the database name (GHSA-ppcf-545x-q33p)
+### Plugins
+- Method tablesColumns() (bug #1405)
+- Drivers: Methods blockComment(), quoteStart(), quoteEnd()
+### Changed in the bridge
+
+Nothing. This release moves the `vrana/adminer` pin and nothing else.
+It was cut automatically once the full test matrix and the asset smoke
+test passed against Adminer 6.3.4. Those cover the package's wiring,
+routing and asset serving; they do not exercise Adminer's own UI behind a
+database connection, so read the upstream changelog above for what changed
+inside Adminer itself.
+
+**Full Changelog**: https://github.com/magnusvin/adminer-laravel-bridge/compare/6.3.3.2...6.3.4.0
 
 ## [6.3.3.2](https://github.com/magnusvin/adminer-laravel-bridge/commits/main/compare/6.3.3.1...6.3.3.2) - 2026-12-22
 
